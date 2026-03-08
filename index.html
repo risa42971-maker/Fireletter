@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Burning Letters - Interactive Animation</title>
+    <style>
+        /* Modern and clean styling for the background */
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #050505;
+            overflow: hidden;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            color: white;
+            font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+        }
+
+        #ui-layer {
+            position: absolute;
+            bottom: 40px;
+            z-index: 10;
+            text-align: center;
+            width: 100%;
+            pointer-events: none;
+        }
+
+        #textInput {
+            pointer-events: auto;
+            background: rgba(20, 20, 20, 0.8);
+            border: 2px solid #441100;
+            color: #ffaa00;
+            padding: 12px 25px;
+            border-radius: 30px;
+            outline: none;
+            font-size: 18px;
+            text-align: center;
+            width: 300px;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.5);
+            transition: all 0.3s ease;
+        }
+
+        #textInput:focus {
+            border-color: #ff4500;
+            box-shadow: 0 0 20px rgba(255, 69, 0, 0.4);
+            width: 350px;
+        }
+
+        canvas {
+            display: block;
+            cursor: crosshair;
+        }
+
+        .label {
+            margin-bottom: 10px;
+            font-size: 12px;
+            letter-spacing: 2px;
+            color: #666;
+            text-transform: uppercase;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="ui-layer">
+        <div class="label">Interactive Fire Text</div>
+        <input type="text" id="textInput" placeholder="Type letters..." maxlength="12" value="YONISH">
+    </div>
+
+    <canvas id="fireCanvas"></canvas>
+
+    <script>
+        /**
+         * BURNING LETTERS SCRIPT
+         * This script captures pixel data from text and spawns particles on those coordinates.
+         */
+        const canvas = document.getElementById('fireCanvas');
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        const input = document.getElementById('textInput');
+
+        let width, height;
+        let particles = [];
+        let textPixels = [];
+        
+        // Settings
+        const particleCountPerFrame = 50; 
+        const fontSize = Math.min(window.innerWidth / 6, 160);
+        const fontStyle = `bold ${fontSize}px "Arial Black", Gadget, sans-serif`;
+
+        function resize() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+            updateTextMapping();
+        }
+
+        // 1. Capture the shape of the letters
+        function updateTextMapping() {
+            ctx.clearRect(0, 0, width, height);
+            ctx.fillStyle = "white";
+            ctx.font = fontStyle;
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText(input.value.toUpperCase(), width / 2, height / 2);
+
+            const imageData = ctx.getImageData(0, 0, width, height).data;
+            textPixels = [];
+
+            // Scan pixels and store coordinates of the white text
+            for (let y = 0; y < height; y += 4) { // sampling every 4th pixel for performance
+                for (let x = 0; x < width; x += 4) {
+                    const index = (y * width + x) * 4;
+                    if (imageData[index] > 128) { 
+                        textPixels.push({ x, y });
+                    }
+                }
+            }
+        }
+
+        // 2. Fire Particle Logic
+        class Particle {
+            constructor(x, y) {
+                this.init(x, y);
+            }
+
+            init(x, y) {
+                this.x = x + (Math.random() * 8 - 4);
+                this.y = y + (Math.random() * 8 - 4);
+                this.vx = (Math.random() - 0.5) * 1.2;
+                this.vy = Math.random() * -3 - 1.5;
+                this.life = 1.0;
+                this.decay = Math.random() * 0.03 + 0.015;
+                this.size = Math.random() * 15 + 5;
+                
+                // Heat-based coloring
+                const r = 255;
+                const g = Math.floor(Math.random() * 140);
+                const b = 0;
+                this.color = `${r}, ${g}, ${b}`;
+            }
+
+            update() {
+                this.x += this.vx;
+                this.y += this.vy;
+                this.life -= this.decay;
+                this.size *= 0.95; // Shrink as it rises
+            }
+
+            draw() {
+                ctx.globalCompositeOperation = "lighter";
+                const alpha = this.life;
+                
+                // Create a soft glowing flame puff
+                const gradient = ctx.createRadialGradient(
+                    this.x, this.y, 0, 
+                    this.x, this.y, this.size
+                );
+                gradient.addColorStop(0, `rgba(${this.color}, ${alpha})`);
+                gradient.addColorStop(0.4, `rgba(${this.color}, ${alpha * 0.4})`);
+                gradient.addColorStop(1, `rgba(0, 0, 0, 0)`);
+                
+                ctx.fillStyle = gradient;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        // 3. Animation Loop
+        function animate() {
+            // Background clearing with slight trail effect
+            ctx.globalCompositeOperation = "source-over";
+            ctx.fillStyle = "rgba(0, 0, 0, 0.18)";
+            ctx.fillRect(0, 0, width, height);
+
+            // Subtle "hot ember" base for the text
+            ctx.fillStyle = "rgba(60, 10, 0, 0.8)";
+            ctx.font = fontStyle;
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText(input.value.toUpperCase(), width / 2, height / 2);
+
+            // Spawn new fire particles where text exists
+            if (textPixels.length > 0) {
+                for (let i = 0; i < particleCountPerFrame; i++) {
+                    const target = textPixels[Math.floor(Math.random() * textPixels.length)];
+                    particles.push(new Particle(target.x, target.y));
+                }
+            }
+
+            // Update and draw all active particles
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.update();
+                p.draw();
+                
+                // Cleanup dead particles
+                if (p.life <= 0 || p.size < 1) {
+                    particles.splice(i, 1);
+                }
+            }
+
+            requestAnimationFrame(animate);
+        }
+
+        // Listeners
+        input.addEventListener('input', () => {
+            updateTextMapping();
+        });
+
+        window.addEventListener('resize', resize);
+
+        // Run
+        resize();
+        animate();
+    </script>
+</body>
+</html>
